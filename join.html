@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Team Driver — Join the take</title>
+<style>
+  :root{
+    --bg:#0b0e0c; --surface:#12160f; --surface2:#171c12; --line:#2a331f;
+    --ink:#e8ecdf; --dim:#a9b39a; --faint:#6f7a63;
+    --green:#9ecb6b; --amber:#e0b34e; --red:#e06c5a; --mono:ui-monospace,SFMono-Regular,Menlo,monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+  main{padding:16px;max-width:760px;margin:0 auto}
+  h1{font-size:19px;margin:4px 0 2px}
+  h1 .tag{font-family:var(--mono);font-size:10px;letter-spacing:.25em;color:var(--green);border:1px solid var(--line);padding:2px 6px;border-radius:3px;vertical-align:middle;margin-left:8px}
+  p.lede{color:var(--dim);font-size:13.5px;line-height:1.55;margin:6px 0 12px}
+  .stage{background:#000;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+  .stage canvas{display:block;width:100%;height:auto}
+  .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}
+  label{font-size:12.5px;color:var(--dim)}
+  input[type=text],input[type=number]{background:var(--surface2);color:var(--ink);border:1px solid var(--line);border-radius:4px;padding:7px 8px;font-size:13px}
+  button{background:var(--surface2);color:var(--ink);border:1px solid var(--line);border-radius:4px;padding:9px 14px;font-size:14px;cursor:pointer}
+  button.primary{background:#22331a;border-color:var(--green);color:var(--green)}
+  button:disabled{opacity:.45;cursor:default}
+  .msg{font-size:13.5px;color:var(--amber);min-height:20px;margin:8px 0;line-height:1.5}
+  .stat{font-family:var(--mono);font-size:12px;color:var(--dim);line-height:1.8}
+  .stat b{color:var(--ink)}
+</style>
+</head>
+<body>
+<main>
+  <h1>Team Driver <span class="tag">JOIN THE TAKE</span></h1>
+  <p class="lede">Who: Team Driver. Where: the seat that sent you this link. What: type the take
+     code, press “Join the take” — this handset sends its camera feed to the take.</p>
+
+  <div class="bar">
+    <label>Your name <input type="text" id="fName" value="Handset"></label>
+    <label>Take code <input type="text" id="fTake" value="MAIN" size="8"></label>
+    <label>Seat yaw ° <input type="number" id="fYaw" value="0" min="0" max="359" step="1"></label>
+  </div>
+  <div class="bar">
+    <label style="flex:1">Relay address <input type="text" id="fRelay" style="width:100%;min-width:260px"></label>
+  </div>
+  <div class="bar">
+    <button id="joinBtn" class="primary">Join the take</button>
+    <button id="leaveBtn" disabled>Stop sending</button>
+  </div>
+  <div class="msg" id="msg">Seated. Press “Join the take”.</div>
+
+  <div class="stage"><canvas id="preview" width="640" height="320"></canvas></div>
+  <div class="stat" id="stat">No feed yet.</div>
+</main>
+
+<script src="stitch-engine.js"></script>
+<script src="y-pipe.js"></script>
+<script>
+'use strict';
+/*
+ * THE CONTRIBUTOR — the arm of the Y.
+ * Cameras in, endpoint stitch (the house Stitcher over this handset's
+ * own front/rear pair), one stitched feed up the arm to the seat.
+ * Every failure speaks plainly on the face; nothing hangs in silence.
+ */
+var qs = new URLSearchParams(location.search);
+var TEST = qs.get('test') === '1';
+var OUT_W = 640, OUT_H = 320;
+var shaft = new Shaft();
+var stitcher = new Stitcher(OUT_W, OUT_H);
+var feeds = [];
+var pipe = null, sender = null;
+var msgEl = document.getElementById('msg');
+var statEl = document.getElementById('stat');
+function say(t) { msgEl.textContent = t || ''; }
+
+function defaultRelay() {
+  if (qs.get('relay')) return qs.get('relay');
+  if (location.protocol === 'http:' || location.protocol === 'https:') {
+    /* If the house relay served this page, the pipe is on the same
+     * host. On a static door (GitHub Pages) there is no relay on the
+     * host — the field stays editable and the words below say so. */
+    var proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
+    return proto + location.host;
+  }
+  return 'ws://127.0.0.1:8791';
+}
+document.getElementById('fRelay').value = defaultRelay();
+if (qs.get('take')) document.getElementById('fTake').value = qs.get('take').toUpperCase();
+if (qs.get('name')) document.getElementById('fName').value = qs.get('name');
+if (qs.get('yaw')) document.getElementById('fYaw').value = qs.get('yaw');
+
+function plantedSkew(i) { return ((i * 137) % 481) - 240; }
+
+function buildTestFeeds() {
+  /* Bench mode: synthetic pair with a planted skew, run through the
+   * REAL endpoint stitch and the REAL protocol — only the glass is
+   * synthetic. */
+  feeds = [
+    new Feed({ id: 0, name: 'TEST front', yawDeg: 0, clockSkewMs: plantedSkew(3), cadenceMs: 100, source: { kind: 'synthetic' } }),
+    new Feed({ id: 1, name: 'TEST rear', yawDeg: 180, clockSkewMs: plantedSkew(4), cadenceMs: 100, source: { kind: 'synthetic' } })
+  ];
+}
+
+function gum(constraints) {
+  return navigator.mediaDevices.getUserMedia(constraints);
+}
+function buildCameraFeeds(done) {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    say('No camera pipe on this handset. Nothing was joined.');
+    done(false); return;
+  }
+  var got = [];
+  function addFeed(stream, label, yaw) {
+    var v = document.createElement('video');
+    v.srcObject = stream; v.muted = true; v.playsInline = true; v.play();
+    got.push(new Feed({ id: got.length, name: label, yawDeg: yaw, clockSkewMs: 0,
+                        cadenceMs: 100, source: { kind: 'camera', el: v } }));
+  }
+  gum({ video: { facingMode: { ideal: 'environment' } }, audio: false })
+    .then(function (s) { addFeed(s, 'Rear camera', 180); return gum({ video: { facingMode: { ideal: 'user' } }, audio: false }); })
+    .then(function (s) { addFeed(s, 'Front camera', 0); finish(); })
+    .catch(function () { finish(); });
+  function finish() {
+    if (!got.length) {
+      /* one plain attempt with no facing demand before giving up */
+      gum({ video: true, audio: false }).then(function (s) {
+        addFeed(s, 'Camera', 0); feeds = got; done(true);
+      }).catch(function (err) {
+        say('Camera refused or unavailable on this handset: ' + err.message + '. Nothing was joined.');
+        done(false);
+      });
+      return;
+    }
+    feeds = got;
+    if (got.length === 1) say('One camera found on this handset — sending that feed.');
+    done(true);
+  }
+}
+
+/* Preview: the local stitch, drawn as it is made. */
+var previewCtx = document.getElementById('preview').getContext('2d');
+setInterval(function () {
+  if (sender) previewCtx.drawImage(stitcher.canvas, 0, 0);
+}, 200);
+setInterval(function () {
+  if (!sender) return;
+  statEl.innerHTML = 'Frames sent up the arm: <b>' + sender.sent + '</b>' +
+    ' · relay round-trip <b>' + (pipe ? pipe.sync.rttMs.toFixed(0) : '—') + ' ms</b>' +
+    ' · clock offset to relay <b>' + (pipe ? (pipe.sync.offsetToRelayMs >= 0 ? '+' : '') + pipe.sync.offsetToRelayMs.toFixed(0) : '—') + ' ms</b>' +
+    ' · feeds <b>' + feeds.map(function (f) { return f.name; }).join(' + ') + '</b>';
+}, 1000);
+
+document.getElementById('joinBtn').onclick = function () {
+  var joinBtn = this;
+  joinBtn.disabled = true;
+  var relayUrl = document.getElementById('fRelay').value.trim();
+  var take = document.getElementById('fTake').value.trim().toUpperCase() || 'MAIN';
+  var name = document.getElementById('fName').value.trim() || 'Handset';
+  var yaw = parseFloat(document.getElementById('fYaw').value) || 0;
+  var start = function (feedsOk) {
+    if (!feedsOk) { joinBtn.disabled = false; return; }
+    pipe = new Pipe(relayUrl);
+    pipe.onState = function (t) { say(t); };
+    pipe.onText = function (m) {
+      if (m.t === 'welcome') {
+        say('In the take as ' + m.arm + '. The seat can see this handset.');
+        sender = new ArmSender(pipe, stitcher, feeds, {
+          shaft: shaft, name: name, yawDeg: yaw, outW: OUT_W, outH: OUT_H,
+          onStatus: function (t) { say(t); }
+        });
+        sender.start();
+        document.getElementById('leaveBtn').disabled = false;
+      }
+      if (m.t === 'seat-note') say('From the control gate: ' + m.note);
+    };
+    pipe.connect();
+    /* hello goes when the socket opens */
+    var iv = setInterval(function () {
+      if (pipe.open) { pipe.sendText({ t: 'hello', role: 'arm', take: take, name: name }); clearInterval(iv); }
+    }, 100);
+    setTimeout(function () { clearInterval(iv); }, 8000);
+  };
+  if (TEST) { buildTestFeeds(); start(true); }
+  else buildCameraFeeds(start);
+};
+/* Bench hook: ?auto=1 presses Join on its own once the page settles,
+ * so a headless endpoint can run the real arm unattended. */
+if (qs.get('auto') === '1') {
+  setTimeout(function () { document.getElementById('joinBtn').click(); }, 600);
+}
+document.getElementById('leaveBtn').onclick = function () {
+  if (sender) sender.stop();
+  if (pipe && pipe.ws) pipe.ws.close();
+  this.disabled = true;
+  document.getElementById('joinBtn').disabled = false;
+  say('Left the take. The seat keeps the last picture it was handed.');
+};
+</script>
+</body>
+</html>
