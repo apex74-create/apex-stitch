@@ -1,0 +1,699 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Team Driver — Journalism On The Scene, Live Blended Stitch</title>
+<style>
+  :root{
+    --bg:#0b0e0c; --surface:#12160f; --surface2:#171c12; --line:#2a331f;
+    --ink:#e8ecdf; --dim:#a9b39a; --faint:#6f7a63;
+    --green:#9ecb6b; --amber:#e0b34e; --red:#e06c5a; --mono:ui-monospace,SFMono-Regular,Menlo,monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+  header{padding:14px 18px 10px;border-bottom:1px solid var(--line)}
+  header h1{font-size:19px;margin:0 0 2px;letter-spacing:.02em}
+  header h1 .tag{font-family:var(--mono);font-size:10px;letter-spacing:.25em;color:var(--green);border:1px solid var(--line);padding:2px 6px;border-radius:3px;vertical-align:middle;margin-left:8px}
+  header p{margin:0;color:var(--dim);font-size:13px;max-width:900px;line-height:1.5}
+  main{padding:14px 18px 30px;max-width:1180px;margin:0 auto}
+  .stage{position:relative;background:#000;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+  .stage canvas{display:block;width:100%;height:auto}
+  .blackbeat{position:absolute;inset:0;background:#000;opacity:0;pointer-events:none;display:flex;align-items:center;justify-content:center}
+  .blackbeat.show{opacity:1}
+  .blackbeat span{font-family:var(--mono);font-size:11px;letter-spacing:.3em;color:#2c3a2c}
+  .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}
+  .bar label{font-size:12.5px;color:var(--dim)}
+  input[type=text],input[type=number],select{background:var(--surface2);color:var(--ink);border:1px solid var(--line);border-radius:4px;padding:6px 8px;font-size:13px}
+  input[type=text]{min-width:230px}
+  button{background:var(--surface2);color:var(--ink);border:1px solid var(--line);border-radius:4px;padding:7px 12px;font-size:13px;cursor:pointer}
+  button:hover{border-color:var(--green)}
+  button.primary{background:#22331a;border-color:var(--green);color:var(--green)}
+  button.rec{border-color:var(--red);color:var(--red)}
+  button:disabled{opacity:.45;cursor:default}
+  .grid{display:grid;grid-template-columns:1fr 340px;gap:14px;align-items:start}
+  @media (max-width:900px){.grid{grid-template-columns:1fr}}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:12px 14px;margin-bottom:14px}
+  .card h2{font-size:12px;font-family:var(--mono);letter-spacing:.18em;text-transform:uppercase;color:var(--faint);margin:0 0 10px}
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  th{font-family:var(--mono);font-size:10px;letter-spacing:.12em;color:var(--faint);text-transform:uppercase;text-align:left;padding:4px 6px;border-bottom:1px solid var(--line)}
+  td{padding:5px 6px;border-bottom:1px solid #1b2114;vertical-align:middle}
+  td.num,th.num{text-align:right;font-family:var(--mono);font-size:12px}
+  .ok{color:var(--green)} .over{color:var(--red)} .warn{color:var(--amber)}
+  .feedrow{display:flex;align-items:center;gap:7px;padding:6px 0;border-bottom:1px solid #1b2114;font-size:12.5px}
+  .feedrow .nm{flex:1;min-width:110px}
+  .feedrow .meta{font-family:var(--mono);font-size:11px;color:var(--dim)}
+  .feedrow button{padding:2px 7px;font-size:11px}
+  .feedrow input[type=number]{width:64px;padding:3px 5px;font-size:12px}
+  .feedrow input[type=range]{width:70px}
+  .swatch{width:11px;height:11px;border-radius:2px;display:inline-block;vertical-align:middle}
+  .msg{font-size:13px;color:var(--amber);min-height:18px;margin:6px 0}
+  .log{font-family:var(--mono);font-size:11.5px;line-height:1.7;color:var(--dim);white-space:pre-wrap}
+  .log b{color:var(--ink)}
+  a{color:var(--green)}
+  .note{font-size:12.5px;color:var(--dim);line-height:1.55}
+</style>
+</head>
+<body>
+<header>
+  <h1>Team Driver <span class="tag">JOURNALISM ON THE SCENE · LIVE BLENDED STITCH</span></h1>
+  <p>Who: Team Driver. Where: this page is the seat — contributors join at the join link in the
+     panel below. What: open the endpoint, send the join link to the handsets, start the take,
+     then record it or hand it off live.</p>
+</header>
+<main>
+  <div class="bar">
+    <label>Take name <input type="text" id="takeName" value="Team Driver take 1"></label>
+    <label>Synthetic caucus handsets
+      <select id="caucusSize">
+        <option value="2">2 handsets · 4 feeds</option>
+        <option value="4">4 handsets · 8 feeds</option>
+        <option value="8" selected>8 handsets · 16 feeds</option>
+        <option value="16">16 handsets · 32 feeds</option>
+      </select>
+    </label>
+    <button id="rebuildCaucus">Rebuild caucus</button>
+    <button id="runBtn" class="primary">Start the pipe</button>
+    <button id="camBtn">Add this device's cameras</button>
+    <label>Handset recordings <input type="file" id="fileFeeds" accept="video/*" multiple></label>
+  </div>
+  <div class="msg" id="msg"></div>
+
+  <div class="stage">
+    <canvas id="view" width="1024" height="512"></canvas>
+    <div class="blackbeat" id="blackbeat"><span>BLACK BEAT</span></div>
+  </div>
+
+  <div class="bar">
+    <button id="recBtn" class="rec">● Record take</button>
+    <button id="pngBtn">Export still (PNG)</button>
+    <span class="note" id="recState">Recorder idle.</span>
+  </div>
+
+  <div class="grid">
+    <div>
+      <div class="card">
+        <h2>Feed roster — plates, big to small</h2>
+        <div id="roster"></div>
+        <p class="note">First feed in the list is the biggest plate. Yaw points the feed around the circle.</p>
+      </div>
+      <div class="card">
+        <h2>Take log</h2>
+        <div class="log" id="takeLog">No takes yet.</div>
+      </div>
+    </div>
+    <div>
+      <div class="card">
+        <h2>Junction readouts — measured, against the law</h2>
+        <table>
+          <tr><th>Junction</th><th class="num">Measured</th><th class="num">Allocation</th></tr>
+          <tr><td>1 · Ingest sync (stamp)</td><td class="num" id="jIngest">—</td><td class="num">25 ms</td></tr>
+          <tr><td>2 · Stitch / alignment</td><td class="num" id="jAlign">—</td><td class="num">60 ms</td></tr>
+          <tr><td>3 · Explode to plates</td><td class="num" id="jExplode">—</td><td class="num">50 ms</td></tr>
+          <tr><td>4–5 · Re-collapse + pin</td><td class="num" id="jCollapse">—</td><td class="num">85 ms</td></tr>
+          <tr><td>7 · Graphics overlay</td><td class="num" id="jOverlay">—</td><td class="num">35 ms</td></tr>
+          <tr><td>8 · Presentation</td><td class="num" id="jPresent">—</td><td class="num">60 ms</td></tr>
+          <tr><td><b>End to end</b></td><td class="num" id="jTotal">—</td><td class="num"><b>400 ms wall</b></td></tr>
+        </table>
+        <table style="margin-top:10px">
+          <tr><td>Shaft time</td><td class="num" id="rShaft">0.00 s</td></tr>
+          <tr><td>Frames presented whole</td><td class="num" id="rFrames">0</td></tr>
+          <tr><td>Black beats</td><td class="num" id="rBeats">0</td></tr>
+          <tr><td>Sphere coverage (real pixels)</td><td class="num" id="rCover">—</td></tr>
+          <tr><td>Worst alignment residual</td><td class="num" id="rResid">—</td></tr>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>The Y — aggregate endpoint &amp; control gate</h2>
+    <p class="note">Contributors open the join link on their handsets. Up to 16 handsets bond here.
+       Start the take when the arms you want are in.</p>
+    <div class="bar">
+      <label style="flex:1">Relay address <input type="text" id="seatRelay" style="width:100%;min-width:260px"></label>
+      <label>Take code <input type="text" id="seatTake" value="MAIN" size="8"></label>
+      <button id="seatBtn" class="primary">Open the endpoint</button>
+      <button id="bondBtn" disabled>Start the bonded take</button>
+    </div>
+    <div class="msg" id="seatMsg">Endpoint closed. Open it, then send the contributors the join link.</div>
+    <div class="bar">
+      <label style="flex:1">Join link for contributors <input type="text" id="joinLink" readonly style="width:100%;min-width:260px"></label>
+    </div>
+    <div id="armRoster"></div>
+    <table style="margin-top:10px">
+      <tr><th>Network junction</th><th class="num">Measured</th><th class="num">Against</th></tr>
+      <tr><td>0 · Network flight, worst arm (measured on the wire)</td><td class="num" id="nTof">—</td><td class="num">rides the wall</td></tr>
+      <tr><td>1 · Ingest sync, network plates (stamp + decode)</td><td class="num" id="nIngest">—</td><td class="num">25 ms</td></tr>
+      <tr><td>3–6 · Blend assembly (explode + re-collapse)</td><td class="num" id="nBlend">—</td><td class="num">135 ms</td></tr>
+      <tr><td><b>Bonded end to end (flight + blend + present)</b></td><td class="num" id="nTotal">—</td><td class="num"><b>400 ms wall</b></td></tr>
+      <tr><td>Bonded frames presented whole</td><td class="num" id="nFrames">0</td><td class="num"></td></tr>
+      <tr><td>Bonded sphere coverage (real pixels)</td><td class="num" id="nCover">—</td><td class="num"></td></tr>
+    </table>
+    <div class="bar">
+      <button id="bondRecBtn" class="rec">● Record bonded take</button>
+      <button id="bondPngBtn">Export bonded still (PNG)</button>
+      <span class="note" id="bondRecState">Bonded recorder idle.</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Live hand-off — the stem to YouTube</h2>
+    <p class="note">Paste the live instance's RTMP address from YouTube, then start the stem.
+       The bonded program feed goes out live while the stem runs. The address carries the stream
+       key — it is used for this take only and never written to any log.</p>
+    <div class="bar">
+      <label style="flex:1">YouTube RTMP ingest address (rtmp://…/live2/KEY)
+        <input type="password" id="rtmpUrl" style="width:100%;min-width:300px" autocomplete="off"></label>
+    </div>
+    <div class="bar">
+      <button id="liveBtn" class="rec">Start live instance hand-off</button>
+      <button id="liveStopBtn" disabled>Stop the stem</button>
+      <span class="note" id="liveState">Stem idle. No live instance is being fed.</span>
+    </div>
+    <div class="msg" id="liveGate"></div>
+  </div>
+</main>
+
+<script src="stitch-engine.js"></script>
+<script>
+'use strict';
+/* ================= 360 STITCH — MEDIA CREATOR EDITION ================= */
+var OUT_W = 1024, OUT_H = 512;
+var shaft = new Shaft();
+var stitcher = new Stitcher(OUT_W, OUT_H);
+var feeds = [];
+var scratch = document.createElement('canvas');
+var view = document.getElementById('view');
+var vctx = view.getContext('2d');
+var running = false, rafId = null, lastCycleMs = 0;
+var framesPresented = 0, blackBeats = 0;
+var nextFeedId = 0;
+var msgEl = document.getElementById('msg');
+function say(t) { msgEl.textContent = t || ''; }
+
+/* Deterministic planted skews so the junction's measurement work is real. */
+function plantedSkew(i) { return ((i * 137) % 481) - 240; }
+
+function buildCaucus(handsets) {
+  feeds = feeds.filter(function (f) { return f.source.kind !== 'synthetic'; });
+  var base = feeds.length;
+  for (var h = 0; h < handsets; h++) {
+    var yaw = h * (360 / handsets);
+    var idF = nextFeedId++, idR = nextFeedId++;
+    feeds.push(new Feed({
+      id: idF, name: 'HS' + (h + 1) + ' front', yawDeg: yaw,
+      clockSkewMs: plantedSkew(idF), cadenceMs: 100,
+      source: { kind: 'synthetic' }
+    }));
+    feeds.push(new Feed({
+      id: idR, name: 'HS' + (h + 1) + ' rear', yawDeg: (yaw + 180) % 360,
+      clockSkewMs: plantedSkew(idR), cadenceMs: 100,
+      source: { kind: 'synthetic' }
+    }));
+  }
+  stitcher.colKey = '';
+  renderRoster();
+}
+
+/* ============================ ROSTER ============================ */
+var rosterEl = document.getElementById('roster');
+function renderRoster() {
+  rosterEl.innerHTML = '';
+  feeds.forEach(function (f, idx) {
+    var row = document.createElement('div');
+    row.className = 'feedrow';
+    var hue = FEED_HUES[f.id % FEED_HUES.length];
+    var sw = document.createElement('span');
+    sw.className = 'swatch';
+    sw.style.background = f.source.kind === 'synthetic' ? ('hsl(' + hue + ',90%,55%)') : '#888';
+    var nm = document.createElement('span');
+    nm.className = 'nm'; nm.textContent = f.name;
+    var inc = document.createElement('input');
+    inc.type = 'checkbox'; inc.checked = f.included; inc.title = 'Include in the stitch';
+    inc.onchange = function () { f.included = inc.checked; stitcher.colKey = ''; };
+    var yaw = document.createElement('input');
+    yaw.type = 'number'; yaw.value = Math.round(f.yawDeg); yaw.title = 'Yaw, degrees';
+    yaw.onchange = function () { f.setYaw(parseFloat(yaw.value) || 0); stitcher.colKey = ''; };
+    var gain = document.createElement('input');
+    gain.type = 'range'; gain.min = '0.4'; gain.max = '1.6'; gain.step = '0.05'; gain.value = f.gain;
+    gain.title = 'Plate grade (gain)';
+    gain.oninput = function () { f.gain = parseFloat(gain.value); };
+    var meta = document.createElement('span');
+    meta.className = 'meta'; meta.id = 'meta-' + f.id; meta.textContent = 'offset —';
+    var up = document.createElement('button'); up.textContent = '↑';
+    up.title = 'Move up (bigger plate)';
+    up.onclick = function () { if (idx > 0) { feeds.splice(idx, 1); feeds.splice(idx - 1, 0, f); stitcher.colKey = ''; renderRoster(); } };
+    var dn = document.createElement('button'); dn.textContent = '↓';
+    dn.title = 'Move down';
+    dn.onclick = function () { if (idx < feeds.length - 1) { feeds.splice(idx, 1); feeds.splice(idx + 1, 0, f); stitcher.colKey = ''; renderRoster(); } };
+    row.appendChild(sw); row.appendChild(nm); row.appendChild(inc);
+    row.appendChild(yaw); row.appendChild(gain); row.appendChild(meta);
+    row.appendChild(up); row.appendChild(dn);
+    rosterEl.appendChild(row);
+  });
+}
+
+/* ============================ THE PIPE ============================ */
+var FRAME_BUDGET_MS = 120;   // presentation cadence the miniature runs at
+function cycle() {
+  if (!running) return;
+  var nowMs = performance.now();
+  if (nowMs - lastCycleMs >= FRAME_BUDGET_MS) {
+    lastCycleMs = nowMs;
+    runOneFrame();
+  }
+  rafId = requestAnimationFrame(cycle);
+}
+function runOneFrame() {
+  var target = shaft.now();
+  var tIngest0 = performance.now();
+  var i;
+  for (i = 0; i < feeds.length; i++) if (feeds[i].included) feeds[i].ingest(shaft, scratch);
+  var tIngest = performance.now() - tIngest0;
+
+  var tAlign0 = performance.now();
+  var feedFrames = [], worstRes = 0;
+  for (i = 0; i < feeds.length; i++) {
+    var f = feeds[i];
+    if (!f.included) { feedFrames.push(null); continue; }
+    var a = f.alignedFrame(target);
+    if (a) { feedFrames.push(readPlate(a.frame.el)); worstRes = Math.max(worstRes, a.residualMs); }
+    else feedFrames.push(null);
+    var meta = document.getElementById('meta-' + f.id);
+    if (meta) meta.textContent = 'offset ' + (f.measuredOffsetMs === null ? '—' :
+      (f.measuredOffsetMs >= 0 ? '+' : '') + f.measuredOffsetMs.toFixed(0) + ' ms') +
+      ' · resid ' + (a ? a.residualMs.toFixed(0) + ' ms' : '—');
+  }
+  var tAlign = performance.now() - tAlign0;
+
+  var st = stitcher.stitch(feeds, feedFrames);
+  var total = tIngest + tAlign + st.explode + st.recollapse + st.present;
+
+  /* Junction 8 — the gate has two positions. A frame that crossed the
+   * wall is dropped whole: black beat, counted, never presented torn. */
+  var beatEl = document.getElementById('blackbeat');
+  if (total > WALL_MS) {
+    blackBeats++;
+    beatEl.classList.add('show');
+  } else {
+    beatEl.classList.remove('show');
+    var tOv0 = performance.now();
+    vctx.drawImage(stitcher.canvas, 0, 0);
+    // Junction 7 — overlay: the take's slate, one pass, on the view only.
+    vctx.fillStyle = 'rgba(0,0,0,0.55)';
+    vctx.fillRect(0, OUT_H - 30, OUT_W, 30);
+    vctx.fillStyle = '#cfe0b8';
+    vctx.font = '15px ui-monospace, monospace';
+    vctx.fillText(document.getElementById('takeName').value +
+      '  ·  shaft ' + (target / 1000).toFixed(2) + 's  ·  ' +
+      feeds.filter(function (f) { return f.included; }).length + ' feeds', 12, OUT_H - 10);
+    var tOverlay = performance.now() - tOv0;
+    framesPresented++;
+    setNum('jOverlay', tOverlay);
+    if (recorder && recorder.state === 'recording') { /* stream carries the clean stitch */ }
+  }
+  setNum('jIngest', tIngest); setNum('jAlign', tAlign);
+  setNum('jExplode', st.explode); setNum('jCollapse', st.recollapse);
+  setNum('jPresent', st.present); setNum('jTotal', total);
+  document.getElementById('jTotal').className = 'num ' + (total > WALL_MS ? 'over' : 'ok');
+  document.getElementById('rShaft').textContent = (target / 1000).toFixed(2) + ' s';
+  document.getElementById('rFrames').textContent = framesPresented;
+  document.getElementById('rBeats').textContent = blackBeats;
+  document.getElementById('rCover').textContent = (stitcher.lastCoverage * 100).toFixed(1) + ' %';
+  document.getElementById('rResid').textContent = worstRes.toFixed(0) + ' ms';
+}
+function setNum(id, v) {
+  var el = document.getElementById(id);
+  el.textContent = v.toFixed(1) + ' ms';
+}
+
+/* ============================ CONTROLS ============================ */
+document.getElementById('runBtn').onclick = function () {
+  running = !running;
+  this.textContent = running ? 'Stop the pipe' : 'Start the pipe';
+  if (running) { lastCycleMs = 0; cycle(); } else if (rafId) cancelAnimationFrame(rafId);
+};
+document.getElementById('rebuildCaucus').onclick = function () {
+  buildCaucus(parseInt(document.getElementById('caucusSize').value, 10));
+  say('Caucus rebuilt. Offsets are re-measured at the junction on the next frames.');
+};
+document.getElementById('camBtn').onclick = function () {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    say('No camera pipe on this browser. The take can still run on the other feeds.');
+    return;
+  }
+  navigator.mediaDevices.getUserMedia({ video: true, audio: false }).then(function (stream) {
+    var v = document.createElement('video');
+    v.srcObject = stream; v.muted = true; v.playsInline = true; v.play();
+    var id = nextFeedId++;
+    feeds.push(new Feed({
+      id: id, name: 'This device camera', yawDeg: 0, clockSkewMs: 0,
+      cadenceMs: 100, source: { kind: 'camera', el: v }
+    }));
+    stitcher.colKey = '';
+    renderRoster();
+    say('Camera feed added at yaw 0. Set its yaw in the roster to seat it in the circle.');
+  }).catch(function (err) {
+    say('Camera refused or unavailable on this seat: ' + err.message + '. Nothing was added; the pipe is unchanged.');
+  });
+};
+document.getElementById('fileFeeds').onchange = function () {
+  var files = this.files, added = 0;
+  for (var i = 0; i < files.length; i++) {
+    (function (file) {
+      var v = document.createElement('video');
+      v.src = URL.createObjectURL(file);
+      v.muted = true; v.loop = true; v.playsInline = true;
+      v.onloadedmetadata = function () { v.play(); renderRoster(); };
+      var id = nextFeedId++;
+      feeds.push(new Feed({
+        id: id, name: 'File: ' + file.name, yawDeg: (feeds.length * 45) % 360,
+        clockSkewMs: 0, cadenceMs: 100, source: { kind: 'file', el: v }
+      }));
+      added++;
+    })(files[i]);
+  }
+  stitcher.colKey = '';
+  say(added + ' recording(s) added as feeds. Seat each one\u2019s yaw in the roster.');
+};
+
+/* ============================ EXPORT ============================ */
+var recorder = null, recChunks = [], recStartedAt = 0;
+document.getElementById('recBtn').onclick = function () {
+  var btn = this;
+  if (recorder && recorder.state === 'recording') { recorder.stop(); return; }
+  if (!stitcher.canvas.captureStream || typeof MediaRecorder === 'undefined') {
+    say('This browser seat has no MediaRecorder — the take cannot be recorded here. Export stills instead, or run the edition on a full browser seat. Nothing was faked.');
+    return;
+  }
+  try {
+    var stream = stitcher.canvas.captureStream(10);
+    recorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
+  } catch (err) {
+    say('Recorder would not start on this seat: ' + err.message);
+    return;
+  }
+  recChunks = [];
+  recorder.ondataavailable = function (e) { if (e.data.size) recChunks.push(e.data); };
+  recorder.onstop = function () {
+    var blob = new Blob(recChunks, { type: 'video/webm' });
+    var url = URL.createObjectURL(blob);
+    var name = document.getElementById('takeName').value || 'take';
+    logTake('<b>' + escapeHtml(name) + '</b> — recorded ' +
+      ((performance.now() - recStartedAt) / 1000).toFixed(1) + 's of stitched 360 · ' +
+      feeds.filter(function (f) { return f.included; }).length + ' feeds · ' +
+      'black beats this session: ' + blackBeats + ' · <a href="' + url + '" download="' +
+      escapeHtml(name.replace(/\s+/g, '-')) + '.webm">download the take (WebM)</a>');
+    btn.textContent = '● Record take';
+    document.getElementById('recState').textContent = 'Recorder idle. Take is in the log below.';
+    recorder = null;
+  };
+  recStartedAt = performance.now();
+  recorder.start(250);
+  btn.textContent = '■ Stop recording';
+  document.getElementById('recState').textContent = 'Recording the stitched sphere…';
+  if (!running) document.getElementById('runBtn').click();
+};
+document.getElementById('pngBtn').onclick = function () {
+  var name = (document.getElementById('takeName').value || 'take').replace(/\s+/g, '-');
+  var a = document.createElement('a');
+  a.href = stitcher.canvas.toDataURL('image/png');
+  a.download = name + '-360.png';
+  a.click();
+  logTake('<b>' + escapeHtml(name) + '</b> — still exported (PNG, 2:1 equirectangular, ' +
+    OUT_W + '×' + OUT_H + '), coverage ' + (stitcher.lastCoverage * 100).toFixed(1) + '%.');
+};
+function logTake(html) {
+  var el = document.getElementById('takeLog');
+  if (el.textContent === 'No takes yet.') el.innerHTML = '';
+  var line = document.createElement('div');
+  line.innerHTML = html;
+  el.appendChild(line);
+}
+function escapeHtml(s) {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+/* ============================ SEAT ============================ */
+buildCaucus(8);
+vctx.fillStyle = '#050605';
+vctx.fillRect(0, 0, OUT_W, OUT_H);
+vctx.fillStyle = '#5a6a4e';
+vctx.font = '16px ui-monospace, monospace';
+vctx.fillText('Pipe seated. Press “Start the pipe”.', 16, 32);
+</script>
+<script src="y-pipe.js"></script>
+<script>
+'use strict';
+/* ================= THE Y SEAT — AGGREGATE + CONTROL GATE =================
+ * Arms land here over the relay and bond. The gate runs the take:
+ * who is in, plate order, start/stop, and the hand-off of the program
+ * feed to the live stem. The local caucus pipe above is untouched —
+ * this seat adds the network arms and the blend assembly beside it. */
+var seatPipe = null, seatOpen = false;
+var arms = new Map();              // armId -> Arm
+var blend = new BlendAssembly(OUT_W, OUT_H);
+var bondedRunning = false, bondedTimer = null, bondedLastMs = 0;
+var bondedFrames = 0, liveOn = false, liveSenderTimer = null;
+var seatMsgEl = document.getElementById('seatMsg');
+function seatSay(t) { seatMsgEl.textContent = t || ''; }
+
+function seatDefaultRelay() {
+  var q = new URLSearchParams(location.search);
+  if (q.get('relay')) return q.get('relay');
+  if (location.protocol === 'http:' || location.protocol === 'https:') {
+    return (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host;
+  }
+  return 'ws://127.0.0.1:8791';
+}
+document.getElementById('seatRelay').value = seatDefaultRelay();
+function refreshJoinLink() {
+  var relay = document.getElementById('seatRelay').value.trim();
+  var take = (document.getElementById('seatTake').value.trim().toUpperCase() || 'MAIN');
+  var base = location.href.split('?')[0].replace(/index\.html$/, '');
+  document.getElementById('joinLink').value =
+    base + 'join.html?take=' + encodeURIComponent(take) + '&relay=' + encodeURIComponent(relay);
+}
+document.getElementById('seatRelay').onchange = refreshJoinLink;
+document.getElementById('seatTake').onchange = refreshJoinLink;
+refreshJoinLink();
+
+function renderArms() {
+  var el = document.getElementById('armRoster');
+  el.innerHTML = '';
+  if (!arms.size) {
+    el.innerHTML = '<p class="note">No arms bonded yet. A contributor joins from the join link and appears here.</p>';
+    return;
+  }
+  arms.forEach(function (arm) {
+    var row = document.createElement('div');
+    row.className = 'feedrow';
+    var sw = document.createElement('span'); sw.className = 'swatch'; sw.style.background = '#9ecb6b';
+    var nm = document.createElement('span'); nm.className = 'nm';
+    nm.textContent = arm.name + ' (' + arm.id + ')';
+    var inc = document.createElement('input');
+    inc.type = 'checkbox'; inc.checked = arm.included; inc.title = 'Include in the blend';
+    inc.onchange = function () { arm.included = inc.checked; blend._colKey = ''; };
+    var yaw = document.createElement('input');
+    yaw.type = 'number'; yaw.value = Math.round(arm.yawDeg); yaw.title = 'Seat yaw, degrees (locks the seat)';
+    yaw.onchange = function () { arm.yawDeg = parseFloat(yaw.value) || 0; arm.yawLocked = true; blend._colKey = ''; };
+    var meta = document.createElement('span'); meta.className = 'meta'; meta.id = 'armmeta-' + arm.id;
+    meta.textContent = 'no plates yet';
+    row.appendChild(sw); row.appendChild(nm); row.appendChild(inc);
+    row.appendChild(yaw); row.appendChild(meta);
+    el.appendChild(row);
+  });
+}
+
+document.getElementById('seatBtn').onclick = function () {
+  if (seatOpen) return;
+  var relayUrl = document.getElementById('seatRelay').value.trim();
+  var take = (document.getElementById('seatTake').value.trim().toUpperCase() || 'MAIN');
+  seatPipe = new Pipe(relayUrl);
+  seatPipe.onState = function (t) { seatSay(t); };
+  seatPipe.onText = function (m) {
+    if (m.t === 'welcome') {
+      seatOpen = true;
+      seatSay('Endpoint open on take ' + m.take + '. Contributors join from the link above; up to 16 ingests bond here.');
+      document.getElementById('bondBtn').disabled = false;
+      refreshJoinLink();
+    }
+    if (m.t === 'roster') {
+      var seen = {};
+      m.arms.forEach(function (a) {
+        seen[a.arm] = true;
+        if (!arms.has(a.arm)) { var arm = new Arm(a.arm, a.name); arms.set(a.arm, arm); }
+        else arms.get(a.arm).name = a.name;
+      });
+      arms.forEach(function (arm, id) { if (!seen[id]) arms.delete(id); });
+      blend._colKey = '';
+      renderArms();
+    }
+    if (m.t === 'live-state') {
+      var st = document.getElementById('liveState');
+      if (m.state === 'live') {
+        st.textContent = 'Stem LIVE — program frames are flowing to the ingest (' + m.framesIn + ' frames pushed).';
+        liveOn = true;
+        document.getElementById('liveStopBtn').disabled = false;
+        startLiveSender();
+      } else if (m.state === 'starting') {
+        st.textContent = 'Stem starting…';
+      } else if (m.state === 'failed') {
+        st.textContent = 'Stem failed: ' + (m.detail || 'the push would not start.') + ' The take itself is unharmed.';
+        liveOn = false; stopLiveSender();
+        document.getElementById('liveStopBtn').disabled = true;
+      } else {
+        st.textContent = 'Stem stopped. No live instance is being fed.';
+        liveOn = false; stopLiveSender();
+        document.getElementById('liveStopBtn').disabled = true;
+      }
+    }
+  };
+  seatPipe.onBinary = function (header, jpeg) {
+    var arm = arms.get(header.armId);
+    if (!arm) { arm = new Arm(header.armId, header.armName || header.name); arms.set(header.armId, arm); renderArms(); }
+    var t0 = performance.now();
+    arm.ingestPlate(header, jpeg, seatPipe, shaft, function () {
+      arm.lastIngestMs = performance.now() - t0;
+    });
+  };
+  seatPipe.connect();
+  var iv = setInterval(function () {
+    if (seatPipe.open) { seatPipe.sendText({ t: 'hello', role: 'seat', take: take }); clearInterval(iv); }
+  }, 100);
+  setTimeout(function () { clearInterval(iv); }, 8000);
+  this.disabled = true;
+};
+
+/* The bonded cycle: align every arm by its stamps, blend, gate. */
+function bondedCycle() {
+  var target = shaft.now();
+  var plates = {};
+  var worstTof = 0, worstRes = 0, worstIngest = 0;
+  arms.forEach(function (arm) {
+    if (!arm.included) { plates[arm.id] = null; return; }
+    var a = arm.alignedPlate(target);
+    plates[arm.id] = a ? readPlate(a.frame.el) : null;
+    if (a) worstRes = Math.max(worstRes, a.residualMs);
+    worstTof = Math.max(worstTof, arm.tofMs || 0);
+    worstIngest = Math.max(worstIngest, arm.lastIngestMs || 0);
+    var meta = document.getElementById('armmeta-' + arm.id);
+    if (meta) meta.textContent =
+      'offset ' + (arm.measuredOffsetMs === null ? '—' : (arm.measuredOffsetMs >= 0 ? '+' : '') + arm.measuredOffsetMs.toFixed(0) + ' ms') +
+      ' · flight ' + (arm.tofMs || 0).toFixed(0) + ' ms' +
+      ' · resid ' + (a ? a.residualMs.toFixed(0) + ' ms' : '—') +
+      ' · plates ' + arm.frames;
+  });
+  var armsArr = Array.from(arms.values());
+  var bt = blend.blend(armsArr, plates);
+  var total = worstTof + worstIngest + bt.explode + bt.recollapse + bt.present;
+  var beatEl = document.getElementById('blackbeat');
+  if (total > WALL_MS) {
+    blackBeats++;
+    beatEl.classList.add('show');
+  } else {
+    beatEl.classList.remove('show');
+    vctx.drawImage(blend.canvas, 0, 0);
+    vctx.fillStyle = 'rgba(0,0,0,0.55)';
+    vctx.fillRect(0, OUT_H - 30, OUT_W, 30);
+    vctx.fillStyle = '#cfe0b8';
+    vctx.font = '15px ui-monospace, monospace';
+    vctx.fillText(document.getElementById('takeName').value + '  ·  BONDED  ·  shaft ' +
+      (target / 1000).toFixed(2) + 's  ·  ' + armsArr.filter(function (a) { return a.included; }).length + ' arms', 12, OUT_H - 10);
+    bondedFrames++;
+  }
+  setNum('nTof', worstTof); setNum('nIngest', worstIngest);
+  setNum('nBlend', bt.explode + bt.recollapse);
+  setNum('nTotal', total);
+  document.getElementById('nTotal').className = 'num ' + (total > WALL_MS ? 'over' : 'ok');
+  document.getElementById('nFrames').textContent = bondedFrames;
+  document.getElementById('nCover').textContent = (blend.lastCoverage * 100).toFixed(1) + ' %';
+}
+document.getElementById('bondBtn').onclick = function () {
+  bondedRunning = !bondedRunning;
+  this.textContent = bondedRunning ? 'Stop the bonded take' : 'Start the bonded take';
+  if (seatPipe) seatPipe.sendText({ t: 'seat-note', note: bondedRunning ? 'The take is rolling.' : 'The take is stopped.' });
+  if (bondedRunning) {
+    bondedTimer = setInterval(function () {
+      var now = performance.now();
+      if (now - bondedLastMs >= 120) { bondedLastMs = now; bondedCycle(); }
+    }, 30);
+  } else if (bondedTimer) clearInterval(bondedTimer);
+};
+
+/* Bonded record + still: the program canvas is the blend canvas. */
+var bondRecorder = null, bondChunks = [], bondRecAt = 0;
+document.getElementById('bondRecBtn').onclick = function () {
+  var btn = this;
+  if (bondRecorder && bondRecorder.state === 'recording') { bondRecorder.stop(); return; }
+  if (!blend.canvas.captureStream || typeof MediaRecorder === 'undefined') {
+    seatSay('This browser seat has no MediaRecorder — the bonded take cannot be recorded here. Nothing was faked.');
+    return;
+  }
+  try {
+    bondRecorder = new MediaRecorder(blend.canvas.captureStream(10), { mimeType: 'video/webm' });
+  } catch (err) { seatSay('Bonded recorder would not start: ' + err.message); return; }
+  bondChunks = [];
+  bondRecorder.ondataavailable = function (e) { if (e.data.size) bondChunks.push(e.data); };
+  bondRecorder.onstop = function () {
+    var blob = new Blob(bondChunks, { type: 'video/webm' });
+    var url = URL.createObjectURL(blob);
+    var name = (document.getElementById('takeName').value || 'take').replace(/\s+/g, '-');
+    logTake('<b>' + escapeHtml(name) + '</b> — BONDED take recorded ' +
+      ((performance.now() - bondRecAt) / 1000).toFixed(1) + 's · ' + arms.size + ' arms · ' +
+      '<a href="' + url + '" download="' + escapeHtml(name) + '-bonded.webm">download the bonded take (WebM)</a>');
+    btn.textContent = '● Record bonded take';
+    document.getElementById('bondRecState').textContent = 'Bonded recorder idle. Take is in the log.';
+    bondRecorder = null;
+  };
+  bondRecAt = performance.now();
+  bondRecorder.start(250);
+  btn.textContent = '■ Stop recording';
+  document.getElementById('bondRecState').textContent = 'Recording the bonded program…';
+  if (!bondedRunning) document.getElementById('bondBtn').click();
+};
+document.getElementById('bondPngBtn').onclick = function () {
+  var name = (document.getElementById('takeName').value || 'take').replace(/\s+/g, '-');
+  var a = document.createElement('a');
+  a.href = blend.canvas.toDataURL('image/png');
+  a.download = name + '-bonded-360.png';
+  a.click();
+  logTake('<b>' + escapeHtml(name) + '</b> — bonded still exported (PNG, 2:1 equirectangular), coverage ' +
+    (blend.lastCoverage * 100).toFixed(1) + '%.');
+};
+
+/* The stem sender: while the stem is live, program frames ride the
+ * pipe to the relay, which pushes them to the ingest. */
+function startLiveSender() {
+  if (liveSenderTimer) return;
+  liveSenderTimer = setInterval(function () {
+    if (!liveOn || !seatPipe || !seatPipe.open) return;
+    blend.canvas.toBlob(function (blob) {
+      if (!blob) return;
+      blob.arrayBuffer().then(function (ab) {
+        seatPipe.sendFrame({ t: 'program' }, ab);
+      });
+    }, 'image/jpeg', 0.72);
+  }, 100);
+}
+function stopLiveSender() { if (liveSenderTimer) clearInterval(liveSenderTimer); liveSenderTimer = null; }
+document.getElementById('liveBtn').onclick = function () {
+  if (!seatPipe || !seatOpen) { seatSay('Open the endpoint first — the stem rides the same pipe.'); return; }
+  var url = document.getElementById('rtmpUrl').value.trim();
+  if (!url) {
+    document.getElementById('liveState').textContent =
+      'No ingest address typed. The stem has nowhere to push — paste the live instance\u2019s RTMP address (with its key) first.';
+    return;
+  }
+  seatPipe.sendText({ t: 'live-start', rtmpUrl: url });
+  document.getElementById('liveState').textContent = 'Stem start sent to the relay…';
+  if (!bondedRunning) document.getElementById('bondBtn').click();
+};
+document.getElementById('liveStopBtn').onclick = function () {
+  if (seatPipe) seatPipe.sendText({ t: 'live-stop' });
+};
+renderArms();
+</script>
+</body>
+</html>
