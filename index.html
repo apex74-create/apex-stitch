@@ -58,8 +58,7 @@
 <header>
   <h1>Team Driver <span class="tag">JOURNALISM ON THE SCENE · LIVE BLENDED STITCH</span></h1>
   <p>Who: Team Driver. Where: this page is the seat — contributors join at the join link in the
-     panel below. What: open the endpoint, send the join link to the handsets, start the take,
-     then record it or hand it off live.</p>
+     panel below. What: press GO LIVE — the take bonds and goes out live; the assembly runs itself.</p>
 </header>
 <main>
   <div class="bar">
@@ -128,15 +127,11 @@
 
   <div class="card">
     <h2>The Y — aggregate endpoint &amp; control gate</h2>
-    <p class="note">Contributors open the join link on their handsets. Up to 16 handsets bond here.
-       Start the take when the arms you want are in.</p>
     <div class="bar">
-      <label style="flex:1">Relay address <input type="text" id="seatRelay" style="width:100%;min-width:260px"></label>
-      <label>Take code <input type="text" id="seatTake" value="MAIN" size="8"></label>
-      <button id="seatBtn" class="primary">Open the endpoint</button>
-      <button id="bondBtn" disabled>Start the bonded take</button>
+      <button id="goLiveBtn" class="primary" style="font-size:17px;padding:12px 30px;letter-spacing:.06em">GO LIVE</button>
+      <span class="note" id="liveState">Not live.</span>
     </div>
-    <div class="msg" id="seatMsg">Endpoint closed. Open it, then send the contributors the join link.</div>
+    <div class="msg" id="seatMsg">Opening the endpoint…</div>
     <div class="bar">
       <label style="flex:1">Join link for contributors <input type="text" id="joinLink" readonly style="width:100%;min-width:260px"></label>
     </div>
@@ -157,22 +152,6 @@
     </div>
   </div>
 
-  <div class="card">
-    <h2>Live hand-off — the stem to YouTube</h2>
-    <p class="note">Paste the live instance's RTMP address from YouTube, then start the stem.
-       The bonded program feed goes out live while the stem runs. The address carries the stream
-       key — it is used for this take only and never written to any log.</p>
-    <div class="bar">
-      <label style="flex:1">YouTube RTMP ingest address (rtmp://…/live2/KEY)
-        <input type="password" id="rtmpUrl" style="width:100%;min-width:300px" autocomplete="off"></label>
-    </div>
-    <div class="bar">
-      <button id="liveBtn" class="rec">Start live instance hand-off</button>
-      <button id="liveStopBtn" disabled>Stop the stem</button>
-      <span class="note" id="liveState">Stem idle. No live instance is being fed.</span>
-    </div>
-    <div class="msg" id="liveGate">To go live: create the live instance in YouTube Studio, copy its RTMP address into the field above, then start the stem.</div>
-  </div>
 </main>
 
 <script src="stitch-engine.js"></script>
@@ -447,10 +426,12 @@ vctx.fillText('Pipe seated. Press “Start the pipe”.', 16, 32);
 <script>
 'use strict';
 /* ================= THE Y SEAT — AGGREGATE + CONTROL GATE =================
- * Arms land here over the relay and bond. The gate runs the take:
- * who is in, plate order, start/stop, and the hand-off of the program
- * feed to the live stem. The local caucus pipe above is untouched —
- * this seat adds the network arms and the blend assembly beside it. */
+ * Arms land here over the relay and bond. The gate is one press:
+ * the endpoint opens itself on load, arms join themselves from the
+ * link, and GO LIVE starts the bonded take and orders the stem up
+ * on the same pipe — the assembly runs itself from there. The local
+ * caucus pipe above is untouched — this seat adds the network arms
+ * and the blend assembly beside it. */
 var seatPipe = null, seatOpen = false;
 var arms = new Map();              // armId -> Arm
 var blend = new BlendAssembly(OUT_W, OUT_H);
@@ -467,16 +448,16 @@ function seatDefaultRelay() {
   }
   return 'ws://127.0.0.1:8791';
 }
-document.getElementById('seatRelay').value = seatDefaultRelay();
+/* The endpoint opens itself on load — no setup at the gate. The
+ * relay and the take come off the page's own address (the link the
+ * operator opened), never off typed fields. */
+var seatRelayUrl = (new URLSearchParams(location.search).get('relay')) || seatDefaultRelay();
+var seatTakeCode = ((new URLSearchParams(location.search).get('take')) || 'MAIN').toUpperCase();
 function refreshJoinLink() {
-  var relay = document.getElementById('seatRelay').value.trim();
-  var take = (document.getElementById('seatTake').value.trim().toUpperCase() || 'MAIN');
   var base = location.href.split('?')[0].replace(/index\.html$/, '');
   document.getElementById('joinLink').value =
-    base + 'join.html?take=' + encodeURIComponent(take) + '&relay=' + encodeURIComponent(relay);
+    base + 'join.html?take=' + encodeURIComponent(seatTakeCode) + '&relay=' + encodeURIComponent(seatRelayUrl);
 }
-document.getElementById('seatRelay').onchange = refreshJoinLink;
-document.getElementById('seatTake').onchange = refreshJoinLink;
 refreshJoinLink();
 
 function renderArms() {
@@ -498,25 +479,26 @@ function renderArms() {
     var yaw = document.createElement('input');
     yaw.type = 'number'; yaw.value = Math.round(arm.yawDeg); yaw.title = 'Seat yaw, degrees (locks the seat)';
     yaw.onchange = function () { arm.yawDeg = parseFloat(yaw.value) || 0; arm.yawLocked = true; blend._colKey = ''; };
+    var gain = document.createElement('input');
+    gain.type = 'range'; gain.min = '0.4'; gain.max = '1.6'; gain.step = '0.05'; gain.value = arm.gain;
+    gain.title = 'Blend grade (gain) — this handset\u2019s plate in the blend';
+    gain.oninput = function () { arm.gain = parseFloat(gain.value); };
     var meta = document.createElement('span'); meta.className = 'meta'; meta.id = 'armmeta-' + arm.id;
     meta.textContent = 'no plates yet';
     row.appendChild(sw); row.appendChild(nm); row.appendChild(inc);
-    row.appendChild(yaw); row.appendChild(meta);
+    row.appendChild(yaw); row.appendChild(gain); row.appendChild(meta);
     el.appendChild(row);
   });
 }
 
-document.getElementById('seatBtn').onclick = function () {
+function openEndpoint() {
   if (seatOpen) return;
-  var relayUrl = document.getElementById('seatRelay').value.trim();
-  var take = (document.getElementById('seatTake').value.trim().toUpperCase() || 'MAIN');
-  seatPipe = new Pipe(relayUrl);
+  seatPipe = new Pipe(seatRelayUrl);
   seatPipe.onState = function (t) { seatSay(t); };
   seatPipe.onText = function (m) {
     if (m.t === 'welcome') {
       seatOpen = true;
-      seatSay('Endpoint open on take ' + m.take + '. Contributors join from the link above; up to 16 ingests bond here.');
-      document.getElementById('bondBtn').disabled = false;
+      seatSay('Endpoint open on take ' + m.take + '. Up to 16 ingests bond here.');
       refreshJoinLink();
     }
     if (m.t === 'roster') {
@@ -533,20 +515,19 @@ document.getElementById('seatBtn').onclick = function () {
     if (m.t === 'live-state') {
       var st = document.getElementById('liveState');
       if (m.state === 'live') {
-        st.textContent = 'Stem LIVE — program frames are flowing to the ingest (' + m.framesIn + ' frames pushed).';
+        st.textContent = 'LIVE — the bonded program is flowing to the live instance (' + m.framesIn + ' frames pushed).';
         liveOn = true;
-        document.getElementById('liveStopBtn').disabled = false;
+        goLiveBtn.textContent = '■ LIVE — STOP';
         startLiveSender();
       } else if (m.state === 'starting') {
-        st.textContent = 'Stem starting…';
-      } else if (m.state === 'failed') {
-        st.textContent = 'Stem failed: ' + (m.detail || 'the push would not start.') + ' The take itself is unharmed.';
-        liveOn = false; stopLiveSender();
-        document.getElementById('liveStopBtn').disabled = true;
+        st.textContent = 'Starting the stem…';
       } else {
-        st.textContent = 'Stem stopped. No live instance is being fed.';
+        /* Stopped or failed: the face carries the state and nothing
+         * else. Why the stem is not live is the operator record's
+         * business (relay log, build record), never gate copy. */
+        st.textContent = 'Not live.';
         liveOn = false; stopLiveSender();
-        document.getElementById('liveStopBtn').disabled = true;
+        if (liveWanted) { liveWanted = false; goLiveBtn.textContent = 'GO LIVE'; }
       }
     }
   };
@@ -560,11 +541,11 @@ document.getElementById('seatBtn').onclick = function () {
   };
   seatPipe.connect();
   var iv = setInterval(function () {
-    if (seatPipe.open) { seatPipe.sendText({ t: 'hello', role: 'seat', take: take }); clearInterval(iv); }
+    if (seatPipe.open) { seatPipe.sendText({ t: 'hello', role: 'seat', take: seatTakeCode }); clearInterval(iv); }
   }, 100);
   setTimeout(function () { clearInterval(iv); }, 8000);
-  this.disabled = true;
-};
+}
+openEndpoint();
 
 /* The bonded cycle: align every arm by its stamps, blend, gate. */
 function bondedCycle() {
@@ -610,17 +591,16 @@ function bondedCycle() {
   document.getElementById('nFrames').textContent = bondedFrames;
   document.getElementById('nCover').textContent = (blend.lastCoverage * 100).toFixed(1) + ' %';
 }
-document.getElementById('bondBtn').onclick = function () {
-  bondedRunning = !bondedRunning;
-  this.textContent = bondedRunning ? 'Stop the bonded take' : 'Start the bonded take';
-  if (seatPipe) seatPipe.sendText({ t: 'seat-note', note: bondedRunning ? 'The take is rolling.' : 'The take is stopped.' });
-  if (bondedRunning) {
+function setBonded(on) {
+  bondedRunning = on;
+  if (seatPipe) seatPipe.sendText({ t: 'seat-note', note: on ? 'The take is rolling.' : 'The take is stopped.' });
+  if (on) {
     bondedTimer = setInterval(function () {
       var now = performance.now();
       if (now - bondedLastMs >= 120) { bondedLastMs = now; bondedCycle(); }
     }, 30);
   } else if (bondedTimer) clearInterval(bondedTimer);
-};
+}
 
 /* Bonded record + still: the program canvas is the blend canvas. */
 var bondRecorder = null, bondChunks = [], bondRecAt = 0;
@@ -651,7 +631,7 @@ document.getElementById('bondRecBtn').onclick = function () {
   bondRecorder.start(250);
   btn.textContent = '■ Stop recording';
   document.getElementById('bondRecState').textContent = 'Recording the bonded program…';
-  if (!bondedRunning) document.getElementById('bondBtn').click();
+  if (!bondedRunning) setBonded(true);
 };
 document.getElementById('bondPngBtn').onclick = function () {
   var name = (document.getElementById('takeName').value || 'take').replace(/\s+/g, '-');
@@ -678,20 +658,30 @@ function startLiveSender() {
   }, 100);
 }
 function stopLiveSender() { if (liveSenderTimer) clearInterval(liveSenderTimer); liveSenderTimer = null; }
-document.getElementById('liveBtn').onclick = function () {
-  if (!seatPipe || !seatOpen) { seatSay('Open the endpoint first — the stem rides the same pipe.'); return; }
-  var url = document.getElementById('rtmpUrl').value.trim();
-  if (!url) {
-    document.getElementById('liveState').textContent =
-      'No ingest address typed. The stem has nowhere to push — paste the live instance\u2019s RTMP address (with its key) first.';
-    return;
+/* ================= GO LIVE — the one press =================
+ * One press runs the whole assembly: the bonded take starts and the
+ * stem is ordered up on the same pipe. The stem's address is never
+ * typed here — the relay resolves the live instance's address on
+ * file and pushes; when the owner's wider YouTube consent exists,
+ * the same press completes to live the same way. The press does
+ * everything up to that gate, and nothing on this face narrates it. */
+var goLiveBtn = document.getElementById('goLiveBtn');
+var liveWanted = false;
+goLiveBtn.onclick = function () {
+  if (!seatPipe || !seatOpen) { seatSay('The endpoint is still opening — one moment.'); return; }
+  if (!liveWanted) {
+    liveWanted = true;
+    goLiveBtn.textContent = 'STARTING…';
+    document.getElementById('liveState').textContent = 'Starting…';
+    if (!bondedRunning) setBonded(true);
+    seatPipe.sendText({ t: 'live-start' });
+  } else {
+    liveWanted = false;
+    seatPipe.sendText({ t: 'live-stop' });
+    if (bondedRunning) setBonded(false);
+    goLiveBtn.textContent = 'GO LIVE';
+    document.getElementById('liveState').textContent = 'Not live.';
   }
-  seatPipe.sendText({ t: 'live-start', rtmpUrl: url });
-  document.getElementById('liveState').textContent = 'Stem start sent to the relay…';
-  if (!bondedRunning) document.getElementById('bondBtn').click();
-};
-document.getElementById('liveStopBtn').onclick = function () {
-  if (seatPipe) seatPipe.sendText({ t: 'live-stop' });
 };
 renderArms();
 </script>
