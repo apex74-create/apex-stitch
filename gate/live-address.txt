@@ -1,0 +1,12 @@
+OPERATOR NOTE — no live address is on file right now.
+
+When a YouTube live instance exists, put its RTMP ingest address in
+the copy of this file that sits beside the relay ON THE RELAY HOST:
+the whole file becomes the address — one line, rtmp://… — and
+nothing else. The relay reads it when GO LIVE is pressed; the seat
+never asks for it and never sees it.
+
+The address carries the stream key. It is a secret: never type it
+into the gate page, never log it, and never put a real address in
+the copy of this file that lives in the door repo — the repo copy
+stays this note. Only the relay host's copy ever holds the address.
