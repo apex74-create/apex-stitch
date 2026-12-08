@@ -159,13 +159,25 @@ function broadcastRoster(take) {
  * and reports its state in plain words, never silently. */
 function startLive(take, code, rtmpUrl) {
   stopLive(take, 'restart');
+  /* The probe settings matter: with ffmpeg's defaults the MJPEG
+   * pipe must deliver megabytes before the input is even identified
+   * — at the seat's 10 fps that is most of a minute with the RTMP
+   * connect never attempted. One frame identifies an MJPEG stream;
+   * 32 KB of probe is two frames, and the stem connects at once. */
   const ff = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'warning',
+    '-probesize', '32768', '-analyzeduration', '0',
     '-f', 'mjpeg', '-r', '10', '-i', 'pipe:0',
     '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'veryfast',
     '-r', '10', '-g', '20', '-b:v', '2500k',
     '-f', 'flv', rtmpUrl], { stdio: ['pipe', 'ignore', 'pipe'] });
   const live = { ff, framesIn: 0, state: 'starting', lastErr: '' };
   take.live = live;
+  /* While the stem runs, its state is re-pushed every two seconds so
+   * the gate's frames-pushed reading is a live number, not the
+   * snapshot from the moment the stem came up. */
+  live.stateTimer = setInterval(() => {
+    if (take.live === live && live.state === 'live') pushLiveState(take, code);
+  }, 2000);
   ff.stderr.on('data', (d) => {
     live.lastErr = String(d).slice(-400);
     try { fs.appendFileSync(path.join(ROOT, 'stem-ffmpeg.log'),
@@ -174,6 +186,7 @@ function startLive(take, code, rtmpUrl) {
   ff.on('error', (e) => { live.state = 'failed'; live.lastErr = e.message; pushLiveState(take, code); });
   ff.on('close', (c) => {
     if (take.live === live) {
+      if (live.stateTimer) clearInterval(live.stateTimer);
       live.state = (c === 0 || live.state === 'stopped') ? 'stopped' : 'failed';
       if (c !== 0 && live.state !== 'stopped') live.lastErr = (live.lastErr || '') + ' ffmpeg exit ' + c;
       take.live = null;
@@ -186,6 +199,7 @@ function startLive(take, code, rtmpUrl) {
 }
 function stopLive(take, why) {
   if (take.live) {
+    if (take.live.stateTimer) clearInterval(take.live.stateTimer);
     take.live.state = 'stopped';
     take.lastLiveFrames = take.live.framesIn;
     try { take.live.ff.stdin.end(); take.live.ff.kill('SIGINT'); } catch (e) {}
@@ -261,12 +275,31 @@ server.on('upgrade', (req, socket) => {
     }
     if (!me.take) return;
     if (m.t === 'live-start' && me.role === 'seat') {
-      if (!m.rtmpUrl || !/^rtmps?:\/\//.test(m.rtmpUrl)) {
-        conn.sendText({ t: 'live-state', state: 'failed', framesIn: 0,
-          detail: 'No RTMP ingest address was given, so the stem has nowhere to push. Nothing was started.' });
+      /* The address the stem pushes to is never typed at the gate.
+       * An explicit address in the message (the bench's route) wins;
+       * otherwise the stem uses the live instance's address ON FILE —
+       * gate/live-address.txt beside this relay, one RTMP URL, put
+       * there by the operator when the instance was made. The address
+       * carries the stream key: it is never logged, never echoed back
+       * down the pipe. If nothing is on file the stem simply does not
+       * start — the gate state is logged here, on the operator side,
+       * and the seat hears only that the stem is not live. */
+      let url = (m.rtmpUrl && /^rtmps?:\/\//.test(m.rtmpUrl)) ? m.rtmpUrl : null;
+      if (!url) {
+        try {
+          const onFile = fs.readFileSync(path.join(ROOT, 'gate', 'live-address.txt'), 'utf8').trim();
+          if (/^rtmps?:\/\//.test(onFile)) url = onFile;
+        } catch (e) { /* no file, no address */ }
+      }
+      if (!url) {
+        console.log('[gate] ' + new Date().toISOString() + ' take ' + me.code +
+          ': live-start pressed, no live address on file — stem not started (the take itself is unharmed).');
+        conn.sendText({ t: 'live-state', state: 'stopped', framesIn: 0, detail: '' });
         return;
       }
-      startLive(me.take, me.code, m.rtmpUrl);
+      console.log('[gate] ' + new Date().toISOString() + ' take ' + me.code +
+        ': live-start — stem starting (address source: ' + (m.rtmpUrl ? 'message' : 'on file') + ').');
+      startLive(me.take, me.code, url);
       return;
     }
     if (m.t === 'live-stop' && me.role === 'seat') { stopLive(me.take); pushLiveState(me.take, me.code); return; }
