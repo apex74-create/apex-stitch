@@ -32,22 +32,13 @@
 <body>
 <main>
   <h1>Team Driver <span class="tag">JOIN THE TAKE</span></h1>
-  <p class="lede">Who: Team Driver. Where: the seat that sent you this link. What: type the take
-     code, press “Join the take” — this handset sends its camera feed to the take.</p>
+  <p class="lede">Who: Team Driver. Where: the seat that sent you this link. What: the camera
+     runs and this handset is in the take — nothing to press.</p>
 
+  <div class="msg" id="msg">Joining the take…</div>
   <div class="bar">
-    <label>Your name <input type="text" id="fName" value="Handset"></label>
-    <label>Take code <input type="text" id="fTake" value="MAIN" size="8"></label>
-    <label>Seat yaw ° <input type="number" id="fYaw" value="0" min="0" max="359" step="1"></label>
-  </div>
-  <div class="bar">
-    <label style="flex:1">Relay address <input type="text" id="fRelay" style="width:100%;min-width:260px"></label>
-  </div>
-  <div class="bar">
-    <button id="joinBtn" class="primary">Join the take</button>
     <button id="leaveBtn" disabled>Stop sending</button>
   </div>
-  <div class="msg" id="msg">Seated. Press “Join the take”.</div>
 
   <div class="stage"><canvas id="preview" width="640" height="320"></canvas></div>
   <div class="stat" id="stat">No feed yet.</div>
@@ -85,10 +76,12 @@ function defaultRelay() {
   }
   return 'ws://127.0.0.1:8791';
 }
-document.getElementById('fRelay').value = defaultRelay();
-if (qs.get('take')) document.getElementById('fTake').value = qs.get('take').toUpperCase();
-if (qs.get('name')) document.getElementById('fName').value = qs.get('name');
-if (qs.get('yaw')) document.getElementById('fYaw').value = qs.get('yaw');
+/* Everything the arm needs rides the link that brought it here —
+ * take, relay, name, yaw. Nothing is typed on this handset. */
+var RELAY_URL = defaultRelay();
+var TAKE_CODE = (qs.get('take') || 'MAIN').toUpperCase();
+var ARM_NAME = qs.get('name') || 'Handset';
+var ARM_YAW = parseFloat(qs.get('yaw')) || 0;
 
 function plantedSkew(i) { return ((i * 137) % 481) - 240; }
 
@@ -151,49 +144,50 @@ setInterval(function () {
     ' · feeds <b>' + feeds.map(function (f) { return f.name; }).join(' + ') + '</b>';
 }, 1000);
 
-document.getElementById('joinBtn').onclick = function () {
-  var joinBtn = this;
-  joinBtn.disabled = true;
-  var relayUrl = document.getElementById('fRelay').value.trim();
-  var take = document.getElementById('fTake').value.trim().toUpperCase() || 'MAIN';
-  var name = document.getElementById('fName').value.trim() || 'Handset';
-  var yaw = parseFloat(document.getElementById('fYaw').value) || 0;
-  var start = function (feedsOk) {
-    if (!feedsOk) { joinBtn.disabled = false; return; }
-    pipe = new Pipe(relayUrl);
-    pipe.onState = function (t) { say(t); };
-    pipe.onText = function (m) {
-      if (m.t === 'welcome') {
-        say('In the take as ' + m.arm + '. The seat can see this handset.');
-        sender = new ArmSender(pipe, stitcher, feeds, {
-          shaft: shaft, name: name, yawDeg: yaw, outW: OUT_W, outH: OUT_H,
-          onStatus: function (t) { say(t); }
-        });
-        sender.start();
-        document.getElementById('leaveBtn').disabled = false;
-      }
-      if (m.t === 'seat-note') say('From the control gate: ' + m.note);
-    };
-    pipe.connect();
-    /* hello goes when the socket opens */
-    var iv = setInterval(function () {
-      if (pipe.open) { pipe.sendText({ t: 'hello', role: 'arm', take: take, name: name }); clearInterval(iv); }
-    }, 100);
-    setTimeout(function () { clearInterval(iv); }, 8000);
-  };
-  if (TEST) { buildTestFeeds(); start(true); }
-  else buildCameraFeeds(start);
-};
-/* Bench hook: ?auto=1 presses Join on its own once the page settles,
- * so a headless endpoint can run the real arm unattended. */
-if (qs.get('auto') === '1') {
-  setTimeout(function () { document.getElementById('joinBtn').click(); }, 600);
+/* ============ JOIN — ON OPEN, NO PRESSES ============
+ * The phone agent runs it all: the cameras come up, the pipe
+ * connects, and the moment both are ready the arm is sending. The
+ * only ask anywhere is the platform's own camera permission, once,
+ * at the beginning — after that the handset just runs. */
+var welcomed = false, feedsReady = false, senderStarted = false;
+function maybeStart() {
+  if (!welcomed || !feedsReady || senderStarted) return;
+  senderStarted = true;
+  sender = new ArmSender(pipe, stitcher, feeds, {
+    shaft: shaft, name: ARM_NAME, yawDeg: ARM_YAW, outW: OUT_W, outH: OUT_H,
+    onStatus: function (t) { say(t); }
+  });
+  sender.start();
+  document.getElementById('leaveBtn').disabled = false;
 }
+function joinTake() {
+  pipe = new Pipe(RELAY_URL);
+  pipe.onState = function (t) { say(t); };
+  pipe.onText = function (m) {
+    if (m.t === 'welcome') {
+      welcomed = true;
+      say('In the take as ' + m.arm + '. The seat can see this handset.');
+      maybeStart();
+    }
+    if (m.t === 'seat-note') say('From the control gate: ' + m.note);
+  };
+  pipe.connect();
+  /* hello goes when the socket opens */
+  var iv = setInterval(function () {
+    if (pipe.open) { pipe.sendText({ t: 'hello', role: 'arm', take: TAKE_CODE, name: ARM_NAME }); clearInterval(iv); }
+  }, 100);
+  setTimeout(function () { clearInterval(iv); }, 8000);
+  if (TEST) { buildTestFeeds(); feedsReady = true; maybeStart(); }
+  else buildCameraFeeds(function (ok) {
+    if (ok) { feedsReady = true; maybeStart(); }
+    else if (pipe && pipe.ws) pipe.ws.close();   // no camera, no join — the words above already said why
+  });
+}
+joinTake();
 document.getElementById('leaveBtn').onclick = function () {
   if (sender) sender.stop();
   if (pipe && pipe.ws) pipe.ws.close();
   this.disabled = true;
-  document.getElementById('joinBtn').disabled = false;
   say('Left the take. The seat keeps the last picture it was handed.');
 };
 </script>
